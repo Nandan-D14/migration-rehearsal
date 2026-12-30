@@ -61,7 +61,7 @@ def rehearse(root, base, filename):
 
         def snapshot():
             return dict(db.execute(sa.text("SELECT id, to_jsonb(a)->>'email' "
-                                           "FROM accounts a")).tuples().all())
+                                           "FROM accounts a")).all())
 
         before = snapshot()
         if len(before) != 2 or not all(before.values()):
