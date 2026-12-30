@@ -1,0 +1,11 @@
+version: 1
+environment:
+  packages: [git, python-3.13, py3.13-alembic, py3.13-psycopg, postgresql-18, postgresql-18-client]
+checks:
+  migration-rehearsal:
+    user: build
+    vars:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /work
+    cmd: [python3, -EsB, .chainguard/ci/services/rehearsal/probe.py, package]

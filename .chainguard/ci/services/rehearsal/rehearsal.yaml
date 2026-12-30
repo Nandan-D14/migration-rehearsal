@@ -1,0 +1,5 @@
+version: 1
+name: rehearsal
+packages: [python-3.13, postgresql-18, postgresql-18-client]
+cmd: [python3, -IB, cluster.py]
+timeout: 60s
