@@ -2,6 +2,7 @@
 
 import os
 import pwd
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -29,40 +30,44 @@ def verify_server(root):
 
 
 @contextmanager
-def cluster(service=False):
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="rehearsal-") as tmp:
-        root = SERVICE if service else Path(tmp)
-        if service:
-            root.mkdir(mode=0o700)  # Never reuse an existing directory.
-        try:
-            env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "HOME": str(root)}
-            subprocess.run(
-                ["initdb", "-D", root / "data", "-U", ROLE, "--auth-local=trust",
-                 "--auth-host=reject", "--no-sync", "--encoding=UTF8", "--locale=C"],
-                env=env, check=True, stdout=subprocess.DEVNULL,
-            )
-            with subprocess.Popen(server_args(root), env=env) as server:
-                try:
-                    deadline = time.monotonic() + 30
-                    pidfile = root / "data/postmaster.pid"
-                    while server.poll() is None:
-                        if pidfile.exists() and pidfile.read_text().rstrip().endswith("ready"):
-                            verify_server(root)
-                            yield root, server
-                            return
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError("PostgreSQL startup timed out")
-                        time.sleep(0.1)
-                    raise RuntimeError(f"PostgreSQL exited during startup ({server.returncode})")
-                finally:
-                    if server.poll() is None:
-                        server.send_signal(signal.SIGINT)
-                        server.wait(timeout=10)
-        finally:
-            if service:
-                import shutil
+def private_directory(service):
+    if not service:
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="rehearsal-") as tmp:
+            yield Path(tmp)
+        return
+    SERVICE.mkdir(mode=0o700)  # Never reuse an existing directory.
+    try:
+        yield SERVICE
+    finally:
+        shutil.rmtree(SERVICE)
 
-                shutil.rmtree(root)
+
+@contextmanager
+def cluster(service=False):
+    with private_directory(service) as root:
+        env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "HOME": str(root)}
+        subprocess.run(
+            ["initdb", "-D", root / "data", "-U", ROLE, "--auth-local=trust",
+             "--auth-host=reject", "--no-sync", "--encoding=UTF8", "--locale=C"],
+            env=env, check=True, stdout=subprocess.DEVNULL,
+        )
+        with subprocess.Popen(server_args(root), env=env) as server:
+            try:
+                deadline = time.monotonic() + 30
+                pidfile = root / "data/postmaster.pid"
+                while server.poll() is None:
+                    if pidfile.exists() and pidfile.read_text().rstrip().endswith("ready"):
+                        verify_server(root)
+                        yield root, server
+                        return
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("PostgreSQL startup timed out")
+                    time.sleep(0.1)
+                raise RuntimeError(f"PostgreSQL exited during startup ({server.returncode})")
+            finally:
+                if server.poll() is None:
+                    server.send_signal(signal.SIGINT)
+                    server.wait(timeout=10)
 
 
 def stop(*_):

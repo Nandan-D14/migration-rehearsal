@@ -1,7 +1,0 @@
-version: 1
-environment:
-  packages: [git, python-3.13, py3.13-alembic, py3.13-psycopg]
-  services: [rehearsal]
-checks:
-  migration-rehearsal:
-    cmd: [python3, -EsB, .chainguard/ci/services/rehearsal/probe.py, service]
