@@ -22,7 +22,7 @@ def blob(ref, path):
     return git("cat-file", "blob", f"{ref}:{path}")
 
 
-def location(ref, path):
+def location(ref, path, files):
     directory = posixpath.dirname(path) or "."
     if path.endswith(".toml"):
         options = tomllib.loads(blob(ref, path))["tool"]["alembic"]
@@ -38,7 +38,12 @@ def location(ref, path):
     result = posixpath.normpath(raw)
     if ".." in result.split("/"):
         raise ValueError("script_location outside repository")
-    return posixpath.join(result, "versions") if result != "." else "versions"
+    candidates = {result, posixpath.normpath(posixpath.join(directory, result))}
+    matches = [p for p in candidates if posixpath.join(p, "env.py").removeprefix("./") in files
+               or any(f.startswith(posixpath.join(p, "versions/").removeprefix("./")) for f in files)]
+    if len(matches) != 1:
+        raise ValueError(f"{path}: cannot resolve one script directory for {raw}")
+    return posixpath.join(matches[0], "versions").removeprefix("./")
 
 
 @dataclass
@@ -55,7 +60,15 @@ def read_revision(ref, path):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            # Imports are never executed. The evaluator binds known names only.
+            # Imports are never executed. Reject shadowing the three evaluator names.
+            expected = {"op": "alembic.op", "sa": "sqlalchemy",
+                        "postgresql": "sqlalchemy.dialects.postgresql"}
+            for item in node.names:
+                alias = item.asname or item.name.split(".")[0]
+                source = (node.module + "." if isinstance(node, ast.ImportFrom)
+                          and node.module else "") + item.name
+                if alias == "*" or (alias in expected and expected[alias] != source):
+                    raise ValueError(f"{path}:{node.lineno}: unsupported import {source}")
             continue
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -143,7 +156,9 @@ def discover():
             raise ValueError(f"ambiguous Alembic configurations: {configs}")
         return None
     config = configs[0]
-    directory = location("HEAD", config)
+    if not suspected and config not in changed:
+        return None
+    directory = location("HEAD", config, files)
     env = posixpath.join(posixpath.dirname(directory), "env.py")
     touched = {p for p in changed if p.startswith(directory + "/")}
     if suspected - touched - {config, env}:
@@ -151,7 +166,13 @@ def discover():
     if not touched and config not in changed and env not in changed:
         return None
     previous = base_files(base)
-    if config in previous and (config in changed or env in changed):
+    config_changed = config in changed
+    if config.endswith(".toml") and config in previous and config_changed:
+        config_changed = (tomllib.loads(blob(base, config)).get("tool", {}).get("alembic")
+                          != tomllib.loads(blob("HEAD", config))["tool"]["alembic"])
+        if not config_changed and not touched and env not in changed:
+            return None
+    if config in previous and (config_changed or env in changed):
         raise ValueError("changed Alembic configuration or environment needs separate review")
     if not touched or touched & previous:
         raise ValueError("expected only new revisions; do not rewrite existing history")

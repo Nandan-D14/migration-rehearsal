@@ -21,7 +21,7 @@ create_foreign_key create_primary_key drop_constraint execute f
 """.split())
 
 
-def apply(db, rev, direction):
+def apply(db, rev, direction, tables=None):
     op = Operations(MigrationContext.configure(db))
 
     def evaluate(node):
@@ -55,7 +55,13 @@ def apply(db, rev, direction):
         except Exception as exc:
             diag = getattr(getattr(exc, "orig", None), "diag", None)
             detail = diag.message_primary if diag else str(exc)
-            hint = ("Add a default or backfill existing rows before setting NOT NULL."
-                    if "null" in detail.lower() else "Check the operation and supported syntax.")
+            hint = "Check the operation and supported syntax."
+            if diag and diag.sqlstate == "23502":
+                hint = "Add a default or backfill existing rows before setting NOT NULL."
+                if tables and diag.table_name in tables:
+                    table = tables[diag.table_name]
+                    count = sum(row.get(diag.column_name) is None for row in table.rows.values())
+                    detail += (f" table={diag.table_name} column={diag.column_name}"
+                               f" rows_missing_before_revision={count}/{len(table.rows)}")
             raise ValueError(f"{rev.path}:{node.lineno} revision={rev.name} {direction}: "
                              f"{detail}. {hint}") from exc

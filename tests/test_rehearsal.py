@@ -83,7 +83,7 @@ class Rehearsal(unittest.TestCase):
         self.check(1, "FAIL downgrade", "schema=column object=accounts field=note", up=ADD)
 
     def test_not_null(self):
-        self.check(2, "revision=002", "null values", "backfill",
+        self.check(2, "revision=002", "null values", "backfill", "rows_missing_before_revision=2/2",
                    up='op.add_column("accounts", sa.Column("code", sa.Text(), nullable=False))')
 
     def test_bad_rename(self):
@@ -152,6 +152,43 @@ op.create_table("accounts", sa.Column("id", sa.Integer(), primary_key=True),
     def test_no_values_lost_with_default(self):
         self.check(0, "PASS 1 revision", up="""op.add_column("accounts",
     sa.Column("note", sa.Text(), nullable=False, server_default="unknown"))""", down=UNDO)
+
+    def test_nested_project(self):
+        service = self.root / "backend"
+        service.mkdir()
+        (self.root / "alembic.ini").rename(service / "alembic.ini")
+        (self.root / "migrations").rename(service / "migrations")
+        self.versions = service / "migrations/versions"
+        self.base = self.commit()
+        self.check(0, "config=backend/alembic.ini", up=ADD, down=UNDO)
+
+    def test_pyproject(self):
+        (self.root / "alembic.ini").unlink()
+        (self.root / "pyproject.toml").write_text('[tool.alembic]\nscript_location="migrations"')
+        self.base = self.commit()
+        self.check(0, "config=pyproject.toml", up=ADD, down=UNDO)
+
+    def test_seed_failure(self):
+        (self.versions / "001_accounts.py").write_text(revision(
+            'op.create_table("blocked", sa.Column("id", sa.Integer(), primary_key=True), '
+            'sa.CheckConstraint("id < 0"))', "pass", "001", None))
+        self.base = self.commit()
+        self.check(2, "cannot seed blocked", up=ADD, down=UNDO)
+
+    def test_loss_in_later_revision(self):
+        (self.versions / "003.py").write_text(revision(LOSS, "pass", "003", "002"))
+        self.check(1, "003.py revision=003 table=accounts column=email", up=ADD, down=UNDO)
+
+    def test_unavailable_base(self):
+        self.base = "0" * 40
+        self.check(2, "ERROR rehearsal incomplete")
+
+    def test_rollback_only_loss(self):
+        self.check(1, "FAIL downgrade", "column=email rows_affected=2/2",
+                   up=ADD, down=UNDO + "\n" + LOSS)
+
+    def test_improper_exception(self):
+        self.check(2, "unused allow entries", up=ADD, down=UNDO, allow=ALLOW)
 
 
 if __name__ == "__main__":

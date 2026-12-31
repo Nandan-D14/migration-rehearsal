@@ -43,7 +43,7 @@ def rehearse(root, old, new, allowed):
             with db.begin():
                 before = capture(db)
                 stack.append((rev, before))
-                apply(db, rev, "upgrade")
+                apply(db, rev, "upgrade", before[0])
                 after = capture(db)
                 errors += compare(before, after, rev, "upgrade", allowed, used)
         for rev, before in reversed(stack):
