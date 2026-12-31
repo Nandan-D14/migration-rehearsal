@@ -8,4 +8,5 @@ checks:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /work
-    cmd: [python3, -EsB, .chainguard/ci/services/rehearsal/probe.py, package]
+    timeout: 5m
+    cmd: [python3, -EsB, .chainguard/ci/services/rehearsal/probe.py]
