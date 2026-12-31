@@ -33,7 +33,6 @@ def rehearse(root, old, new, allowed):
         with db.begin():
             for rev in old:
                 apply(db, rev, "upgrade")
-            capture(db)
             seeded = seed(db)
             if old and not seeded:
                 raise ValueError("base has no supported tables to seed")

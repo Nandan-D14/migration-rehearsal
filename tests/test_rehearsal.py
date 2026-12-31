@@ -190,6 +190,22 @@ op.create_table("accounts", sa.Column("id", sa.Integer(), primary_key=True),
     def test_improper_exception(self):
         self.check(2, "unused allow entries", up=ADD, down=UNDO, allow=ALLOW)
 
+    def test_missing_index_rollback(self):
+        self.check(1, "schema=index object=accounts field=ix_email unexpected=",
+                   up='op.create_index("ix_email", "accounts", ["email"])')
+
+    def test_unrestored_function(self):
+        self.check(1, "schema=routine object=get_one",
+                   up='op.execute("CREATE FUNCTION get_one() RETURNS int LANGUAGE SQL AS $$ SELECT 1 $$")')
+
+    def test_safe_table_rename(self):
+        self.check(0, "PASS 1 revision", up='op.rename_table("accounts", "customers")',
+                   down='op.rename_table("customers", "accounts")')
+
+    def test_delete_one_row(self):
+        self.check(1, "table=accounts column=email rows_affected=1/2",
+                   up='op.execute("DELETE FROM accounts WHERE id=1")')
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

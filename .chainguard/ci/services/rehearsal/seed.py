@@ -77,7 +77,13 @@ def seed(db):
                 else:
                     choices[column.name] = candidates(column, index, checks)
             last = "no candidate"
-            attempts = itertools.islice(itertools.product(*choices.values()), 256)
+            # Vary early columns too, even when the Cartesian product is huge.
+            groups = list(choices.values())
+            baseline = [g[0] for g in groups]
+            singles = (baseline[:i] + [v] + baseline[i + 1:]
+                       for i, group in enumerate(groups) for v in group[1:])
+            attempts = itertools.islice(itertools.chain([baseline], singles,
+                                                        itertools.product(*groups)), 256)
             for values in attempts:
                 try:
                     with db.begin_nested():

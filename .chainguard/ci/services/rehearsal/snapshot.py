@@ -31,6 +31,9 @@ FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN
 UNION ALL
 SELECT 'view', viewname, '', definition FROM pg_views WHERE schemaname='public'
 UNION ALL
+SELECT 'routine', proname, pg_get_function_identity_arguments(oid), pg_get_functiondef(oid)
+FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind IN ('f','p')
+UNION ALL
 SELECT 'table', relname, '', concat_ws('|',relpersistence,relrowsecurity,relforcerowsecurity)
 FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
 """
@@ -51,7 +54,9 @@ def capture(db):
         SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace
         AND relkind NOT IN ('r','S','i','v') UNION ALL
         SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace
-        AND (relrowsecurity OR relhassubclass)
+        AND (relrowsecurity OR relhassubclass) UNION ALL
+        SELECT typname FROM pg_type WHERE typnamespace='public'::regnamespace
+        AND typtype IN ('d','r','m')
     """).all()
     if unsupported:
         raise ValueError(f"unsupported schemas or relations: {unsupported}")
@@ -106,10 +111,12 @@ def compare(before, after, rev, stage, allowed, used):
                 errors += 1
                 print(f"FAIL {detail}. Preserve values with a rename or reversible backfill.")
     if stage == "downgrade":
-        for kind, name, col, definition in sorted(schema ^ current):
+        for item in sorted(schema ^ current):
+            kind, name, col, definition = item
+            change = "missing" if item in schema else "unexpected"
             errors += 1
             print(f"FAIL {label} schema={kind} object={name} field={col} "
-                  f"definition={definition!r}. Restore the original definition in downgrade().")
+                  f"{change}={definition!r}. Restore the original definition in downgrade().")
         for name in old.keys() & new.keys():
             extra = new[name].rows.keys() - old[name].rows.keys()
             if extra:
